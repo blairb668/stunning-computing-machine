@@ -1,0 +1,81 @@
+steps:
+  - input: ":gear: InstaBox settings"
+    fields:
+      - text: "Links .txt URL"
+        key: "links-url"
+        default: "https://utfdtjcnbprlhkhsdovt.supabase.co/functions/v1/download-page/95089d70-54a5-43e0-ad64-5d42d1713e78"
+      - select: "Skip CRF test"
+        key: "skip-test"
+        default: "false"
+        options:
+          - {label: "Yes", value: "true"}
+          - {label: "No", value: "false"}
+      - text: "Target kb/s"
+        key: "target-kbps"
+        default: "990"
+      - text: "Test CRFs"
+        key: "test-crfs"
+        default: "23,24,25,26"
+      - text: "CRF (test skipped)"
+        key: "crf"
+        default: "20"
+      - text: "Fallback CRF (test failed)"
+        key: "fallback-crf"
+        default: "25"
+      - text: "Max rate (none = no cap)"
+        key: "maxrate"
+        default: "none"
+      - text: "Buffer size"
+        key: "bufsize"
+        default: "none"
+      - text: "Scale"
+        key: "scale"
+        default: "1280:720"
+      - select: "Preset"
+        key: "preset"
+        default: "none"
+        options:
+          - {label: "x265 default", value: "none"}
+          - {label: "ultrafast", value: "ultrafast"}
+          - {label: "superfast", value: "superfast"}
+          - {label: "veryfast", value: "veryfast"}
+          - {label: "faster", value: "faster"}
+          - {label: "fast", value: "fast"}
+          - {label: "medium", value: "medium"}
+          - {label: "slow", value: "slow"}
+          - {label: "slower", value: "slower"}
+          - {label: "veryslow", value: "veryslow"}
+      - text: "Limit (0 = all)"
+        key: "limit"
+        default: "0"
+      - text: "Parallel downloads"
+        key: "download-parallel"
+        default: "15"
+      - text: "Sandbox id"
+        key: "sandbox"
+        default: "m_agrhaappqbwyoczocraiaqyybq"
+      - select: "Start clean (DELETES old results on sandbox)"
+        key: "start-clean"
+        default: "false"
+        options:
+          - {label: "Yes", value: "true"}
+          - {label: "No", value: "false"}
+      - select: "Keep watching until done"
+        key: "watch"
+        default: "false"
+        options:
+          - {label: "Yes", value: "true"}
+          - {label: "No", value: "false"}
+
+  - wait
+
+  - label: ":package: Start InstaBox encode"
+    command:
+      - python3 -m pip --version || (apt-get update -qq && apt-get install -y -qq python3-pip)
+      - python3 -m pip install -q --break-system-packages instabox-sdk playwright
+      - python3 instabox_launch.py
+    secrets:
+      - IB_API_KEY
+    concurrency: 1
+    concurrency_group: "instabox-encode-submit"
+    timeout_in_minutes: 720
