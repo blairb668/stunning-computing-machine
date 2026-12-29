@@ -31,8 +31,8 @@ VM_TEMPLATE = ""
 MAX_HOURS = int(env("MAX_HOURS", "12"))
 CRF = env("CRF", "20")
 PRESET = optional("PRESET", "none")
-MAXRATE = optional("MAXRATE", "none")
-BUFSIZE = optional("BUFSIZE", "none")
+MAXRATE = optional("MAXRATE", "1100k")
+BUFSIZE = optional("BUFSIZE", "2500k")
 SCALE = env("SCALE", "1280:720")
 SKIP_TEST = flag("SKIP_TEST", False)
 AUTO_CRF = not SKIP_TEST
@@ -487,9 +487,11 @@ def ensure_pool():
 def forced_crf():
     try: return (W / "crf.txt").read_text().strip() or None
     except OSError: return None
-def load_map():
-    try: return json.loads((W / "crf_map.json").read_text())
+def load_json(n):
+    try: return json.loads((W / n).read_text())
     except Exception: return {}
+def load_map():
+    return load_json("crf_map.json")
 
 def crf_for(name, stem, tag):
     f = forced_crf()
@@ -497,6 +499,11 @@ def crf_for(name, stem, tag):
     if not AUTO: return CRF
     mp = load_map()
     if name in mp: return str(mp[name])
+    batch = load_json("batches.json").get(name, "default")     # only ONE video per batch is tested
+    done_ = load_json("crf_batch.json")
+    if batch in done_:
+        ev(f"{tag}CRF {done_[batch]['crf']} for {name} | reused from the test of {done_[batch]['from']}")
+        return done_[batch]["crf"]
     status(stem, tag + "testing | CRF test starting")
     (W / "cur_test.txt").write_text(name)
     env = dict(os.environ, TEST_NAME=name, TEST_STEM=stem, TEST_TAG=tag)
@@ -507,7 +514,11 @@ def crf_for(name, stem, tag):
     f = forced_crf()                          # the test may have been skipped from Colab (cell 4c)
     if f: return f
     mp = load_map()
-    if name in mp: return str(mp[name])
+    if name in mp:
+        done_[batch] = {"crf": str(mp[name]), "from": name}
+        tmp = W / "tmp" / ".crf_batch.tmp"
+        tmp.write_text(json.dumps(done_)); os.replace(tmp, W / "crf_batch.json")
+        return str(mp[name])
     ev(f"{tag}CRF TEST FAILED for {name} | using fallback CRF {FALLBACK}")
     return FALLBACK
 
@@ -775,7 +786,7 @@ def launch_vm(recs, script):
         wake_vm(vmid)
         cmd = ('S=""; [ "$(id -u)" != "0" ] && S="sudo -n"; $S systemctl stop encode 2>/dev/null; '
                'pkill -9 -f "[b]ash {w}/job.sh"; pkill -9 -f "[e]ncode.py"; pkill -9 -f "[f]fmpeg"; sleep 2; '
-               'mkdir -p {w} && cd {w} && rm -rf in out tmp out_old status crf.txt crf_map.json slope.txt result*.txt cur_test.txt queue.ok *.log job.out; '
+               'mkdir -p {w} && cd {w} && rm -rf in out tmp out_old status crf.txt crf_map.json crf_batch.json batches.json slope.txt result*.txt cur_test.txt queue.ok *.log job.out; '
                'mkdir -p in out tmp status && df -h {w} | tail -1').format(w=WORK)
         print("old job stopped, old files cleaned:", (client.machines.exec(vmid, cmd, timeout=180).stdout or "").strip())
         try: client.machines.update(vmid, metadata=meta)
@@ -803,6 +814,8 @@ def launch_vm(recs, script):
         put("encode.py", ENCODE_PY.lstrip("\n")); put("test_crf.py", TEST_PY.lstrip("\n")); put("job.sh", script)
         put("links.tsv", "\n".join(f["name"] + "\t" + f["url"] for f in recs if f.get("url")) + "\n")
         put("meta.json", json.dumps([{"name": f["name"], "stem": f["stem"], "mtime": f["mtime"], "url": f.get("url", "")} for f in recs]))
+        batch = str(time.time_ns())
+        put("batches.json", json.dumps({f["name"]: batch for f in recs}))
         for f in recs: put(f"status/{f['stem']}.txt", f"{stamp()} | queued")
         put("files.txt", "\n".join(f["name"] for f in recs) + "\n")      # written last: the job only starts after this anyway
     except Exception as e:
@@ -824,6 +837,11 @@ with open(W + "/links.tsv", "a") as fh:                      # order matters: li
 for r in add: open(W + "/status/" + r["stem"] + ".txt", "w").write(ts + " | queued")
 meta += [{"name": r["name"], "stem": r["stem"], "mtime": r["mtime"], "url": r.get("url", "")} for r in add]
 open(W + "/meta.json.tmp", "w").write(json.dumps(meta)); os.replace(W + "/meta.json.tmp", W + "/meta.json")
+try: batches = json.load(open(W + "/batches.json"))
+except Exception: batches = {}
+batch = str(time.time_ns())
+batches.update({r["name"]: batch for r in add})
+open(W + "/batches.json.tmp", "w").write(json.dumps(batches)); os.replace(W + "/batches.json.tmp", W + "/batches.json")
 with open(W + "/files.txt", "a") as fh:
     for r in add: fh.write("\n" + r["name"] + "\n")
 print("queued", len(add), "video(s)")
